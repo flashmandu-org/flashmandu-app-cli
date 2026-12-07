@@ -13,6 +13,7 @@ import { scaffoldApp } from './init';
 import { confirm } from '@inquirer/prompts';
 import { startTunnel, type Tunnel, type TunnelProvider } from '../services/tunnel';
 import { registerSandbox, type DevRegisterResponse } from '../services/devRegistrar';
+import { resolvePublisher } from '../services/appIdentity';
 import { getActive } from '../services/credentials';
 import {
   buildAppConfigSync,
@@ -442,6 +443,7 @@ export function makeDevCommand(): Command {
 
           return registerSandbox({
             slug: manifest.slug,
+            publisher: resolvePublisher(manifest),
             name: manifest.name,
             version: manifest.version,
             webhook_url: substituteHost(sync.webhook_url, host),

@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { readManifest } from '../services/manifest';
+import { namespacedAppId, resolvePublisher } from '../services/appIdentity';
 import { listDeliveries, type DeliveryRow } from '../services/devRegistrar';
 import { fetchPlatformLogs, formatPlatformLogs } from '../services/platformLogs';
 
@@ -95,7 +96,7 @@ export function makeLogsCommand(): Command {
     .option('--app-id <id>', 'Alias of --app-slug for back-compat')
     .option(
       '--platform <appId>',
-      'Show platform-hosted pod logs for <publisher>/<slug> instead of dev deliveries',
+      'Show platform-hosted pod logs for <publisher>/<slug> (a bare slug uses --publisher / the manifest publisher) instead of dev deliveries',
     )
     .option('--tail', 'Poll for new deliveries every 5s until Ctrl+C')
     .option('--interval <seconds>', 'Poll interval for --tail', '5')
@@ -110,7 +111,10 @@ export function makeLogsCommand(): Command {
       }) => {
         // Platform-hosted pod logs: fetch from the cluster via the platform.
         if (opts.platform) {
-          const res = await fetchPlatformLogs(opts.platform);
+          // A bare slug is namespaced under the chosen team publisher (flag,
+          // else manifest if one is here); a full <publisher>/<slug> is kept.
+          const manifest = await readManifest(path.resolve(opts.dir)).catch(() => undefined);
+          const res = await fetchPlatformLogs(namespacedAppId(opts.platform, resolvePublisher(manifest)));
           console.log(formatPlatformLogs(res));
           return;
         }

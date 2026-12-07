@@ -44,6 +44,7 @@ import { makeCompletionCommand } from './commands/completion';
 import { makeKitCommand } from './commands/kit';
 import { makeDoctorCommand } from './commands/doctor';
 import { makeUpgradeCommand } from './commands/upgrade';
+import { applyGlobalPublisher } from './services/appIdentity';
 
 const program = new Command();
 
@@ -68,12 +69,18 @@ program
     '--base-url <url>',
     'Override the dev-box base URL for this invocation',
   )
+  .option(
+    '--publisher <handle>',
+    'Publisher team to push / deploy / dev-register under, and to address secrets and logs in (overrides `publisher` in flashmandu.app.toml; you must be a member)',
+  )
   .hook('preAction', async (thisCmd) => {
-    // Make `--base-url` available to commands without each one declaring it.
-    const global = thisCmd.opts<{ baseUrl?: string }>();
+    // Make `--base-url` / `--publisher` available to commands without each
+    // one declaring them.
+    const global = thisCmd.opts<{ baseUrl?: string; publisher?: string }>();
     if (global.baseUrl) {
       process.env.FLASHMANDU_BASE_URL_OVERRIDE = global.baseUrl;
     }
+    applyGlobalPublisher(global.publisher);
   });
 
 program.addCommand(makeLoginCommand());

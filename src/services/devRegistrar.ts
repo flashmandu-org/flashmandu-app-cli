@@ -20,6 +20,8 @@ import { get, post } from './apiClient';
 export interface DevRegisterRequest {
   /** Developer-chosen slug (leaf of the canonical `<publisher>/<slug>` id). */
   slug: string;
+  /** Publisher TEAM handle (`--publisher` / manifest); host checks membership. */
+  publisher?: string;
   /** Display name from the manifest (required by the dev-box). */
   name: string;
   /** Manifest semver; recorded on the install row. */

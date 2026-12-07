@@ -89,6 +89,9 @@ export type AppManifest = {
   /** Optional developer metadata for marketplace submission. */
   developer_name?: string;
   developer_email?: string;
+  /** Publisher TEAM handle to push/deploy/register under (`--publisher` wins).
+   * The host refuses it (403) unless the developer sits in that team. */
+  publisher?: string;
   source_url?: string;
   provider_class?: string;
   /** Where the production build is hosted: 'vercel' | 'self' | 'platform'. Set by `deploy`. */
@@ -582,6 +585,10 @@ const ManifestInput = z.object({
   subscribed_events: z.array(z.string().min(1)).default([]),
   developer_name: z.string().max(120).optional(),
   developer_email: z.string().email().max(150).optional(),
+  publisher: z
+    .string()
+    .regex(/^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/, 'publisher must be a publisher handle: lowercase letters, digits and dashes (e.g. "acme-team")')
+    .optional(),
   source_url: z.string().url().max(255).optional(),
   provider_class: z.string().max(255).optional(),
   hosting_target: z.enum(['vercel', 'self', 'platform']).optional(),

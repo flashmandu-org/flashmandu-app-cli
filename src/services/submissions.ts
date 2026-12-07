@@ -2,6 +2,7 @@ import { post } from './apiClient';
 import { isPlaceholderUrl } from './verify';
 import { buildAppConfigSync } from './appSync';
 import type { AppManifest } from './manifest';
+import { resolvePublisher } from './appIdentity';
 
 export interface SubmitResult {
   id: number | string;
@@ -62,6 +63,9 @@ export async function submitAppForReview(
       developer_name: developerName,
       developer_email: developerEmail,
       app_id: manifest.slug,
+      // Team publishing: the host files it under this team after checking
+      // membership (403 otherwise). Omitted (undefined) by default.
+      publisher: resolvePublisher(manifest),
       name: manifest.name,
       provider_class: manifest.provider_class,
       source_url: opts.sourceUrl ?? manifest.source_url,

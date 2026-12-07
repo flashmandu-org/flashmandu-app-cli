@@ -10,7 +10,7 @@ import { ensureDocker } from '../services/dockerRuntime';
 import { fetchCapabilities } from '../services/platformCapabilities';
 import { submitAppForReview } from '../services/submissions';
 import { printAppConfigSync } from '../services/appSync';
-import { publisherHandleFromEmail } from '../services/appIdentity';
+import { imageNamespaceFor } from '../services/appIdentity';
 import {
   applyPushLine,
   createPushState,
@@ -103,7 +103,9 @@ export function makeDeployCommand(): Command {
         // 1. Ensure Docker is available (installs OrbStack/etc. if missing).
         ensureDocker();
 
-        const handle = publisherHandleFromEmail(manifest.developer_email);
+        // The host pulls <registry>/<app_id>@<digest>; a team deploy
+        // (--publisher / manifest `publisher`) pushes into the team namespace.
+        const handle = imageNamespaceFor(manifest);
         const repo = `${registry}/${handle}/${manifest.slug}`;
 
         const isTTY = Boolean(process.stdout.isTTY);
