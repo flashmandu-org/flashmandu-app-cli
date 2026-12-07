@@ -61,3 +61,26 @@ export function platformBaseUrl(slug: string, platformHost: string): string {
 
   return `https://${slug}.apps.${host}`;
 }
+
+/**
+ * The platform hostname the CLI is logged into.
+ *
+ * A platform-hosted app's URLs are a function of its slug and this host, so
+ * nothing about them is ever typed by hand — see `deriveUrls`.
+ */
+export async function platformHostFromProfile(): Promise<string> {
+  const override = process.env.FLASHMANDU_BASE_URL_OVERRIDE;
+  if (override) return override;
+
+  try {
+    const { getActive } = await import('./credentials');
+    const profile = await getActive();
+    if (profile?.base_url) return profile.base_url;
+  } catch {
+    // Fall through to the explicit error below.
+  }
+
+  throw new Error(
+    'Could not determine the platform host. Log in (`autohisab-business login`) or pass --platform-host.',
+  );
+}

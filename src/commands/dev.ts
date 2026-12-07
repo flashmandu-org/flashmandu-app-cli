@@ -7,6 +7,8 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { buildExtensionPayload } from '../services/extensions';
 import { readManifest, MANIFEST_FILENAME } from '../services/manifest';
+import { upsertEnvVars } from '../services/envFile';
+import { ensureGitignored } from '../services/gitignore';
 import { scaffoldApp } from './init';
 import { confirm } from '@inquirer/prompts';
 import { startTunnel, type Tunnel, type TunnelProvider } from '../services/tunnel';
@@ -66,7 +68,11 @@ function substituteHost(url: string, host: string): string {
   return parsed.toString().replace(/\/+$/, '');
 }
 
-async function writeSandboxSecrets(file: string, secrets: SandboxSecrets): Promise<void> {
+async function writeSandboxSecrets(
+  appDir: string,
+  file: string,
+  secrets: SandboxSecrets,
+): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, JSON.stringify(secrets, null, 2) + '\n', {
     encoding: 'utf8',
@@ -74,22 +80,10 @@ async function writeSandboxSecrets(file: string, secrets: SandboxSecrets): Promi
   });
   await fs.chmod(file, 0o600);
 
-  // Ensure .gitignore covers the sandbox dir.
-  const gitignore = path.join(process.cwd(), '.gitignore');
-  try {
-    let lines: string[] = [];
-    try {
-      lines = (await fs.readFile(gitignore, 'utf8')).split('\n');
-    } catch {
-      /* create */
-    }
-    if (!lines.some((l) => l.trim() === SANDBOX_DIR)) {
-      lines.push('', SANDBOX_DIR, '');
-      await fs.writeFile(gitignore, lines.join('\n'), 'utf8');
-    }
-  } catch {
-    /* best-effort */
-  }
+  // Ensure .gitignore covers the sandbox dir. Anchored on the APP dir, not
+  // process.cwd() — `dev --dir ../app` was writing the rule into whatever repo
+  // the developer happened to be standing in.
+  await ensureGitignored(appDir, SANDBOX_DIR);
 }
 
 /**
@@ -478,7 +472,7 @@ export function makeDevCommand(): Command {
               SANDBOX_DIR,
               `sandbox-secrets.${safeAppSlug(canonicalAppId)}.json`,
             );
-            await writeSandboxSecrets(file, {
+            await writeSandboxSecrets(appDir, file, {
               app_id: canonicalAppId,
               profile_id: reg.profile_id,
               api_token: reg.api_token,
@@ -489,9 +483,22 @@ export function makeDevCommand(): Command {
               issued_at: new Date().toISOString(),
             });
             console.log(chalk.dim(`  Secrets written to ${file} (0600, gitignored).`));
+
+            // The app reads its credentials from the environment, so put them
+            // there too. They rotate on every register; hand-copying them out
+            // of .flashmandu/ was a step that only ever went stale. Nothing
+            // here touches flashmandu.app.toml — that file is committed, and
+            // secrets and per-session hosts have no business in it.
+            const env = await upsertEnvVars(appDir, {
+              FLASHMANDU_API_TOKEN: reg.api_token,
+              FLASHMANDU_WEBHOOK_SECRET: reg.webhook_secret,
+              FLASHMANDU_DEV_BOX_BASE_URL: profile.base_url,
+            });
             console.log(
               chalk.dim(
-                '  Point your app at FLASHMANDU_API_TOKEN / FLASHMANDU_WEBHOOK_SECRET (see .flashmandu/).',
+                env.changed.length > 0
+                  ? `  ${env.created ? 'Created' : 'Updated'} ${env.file}: ${env.changed.join(', ')}.`
+                  : `  ${env.file} already current.`,
               ),
             );
 

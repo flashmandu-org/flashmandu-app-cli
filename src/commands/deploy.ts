@@ -4,7 +4,7 @@ import ora from 'ora';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { bumpPatch, readManifest, updateManifestFields } from '../services/manifest';
-import { deriveUrls, type HostingTarget } from '../services/hosting';
+import { deriveUrls, platformHostFromProfile, type HostingTarget } from '../services/hosting';
 import { probeUrl } from '../services/verify';
 import { ensureDocker } from '../services/dockerRuntime';
 import { fetchCapabilities } from '../services/platformCapabilities';
@@ -254,21 +254,4 @@ export function makeDeployCommand(): Command {
     });
 }
 
-/** The platform hostname defaults to the AutoHisab Business host the CLI is logged into. */
-async function platformHostFromProfile(): Promise<string> {
-  const override = process.env.FLASHMANDU_BASE_URL_OVERRIDE;
-  if (override) return override;
-
-  try {
-    const { getActive } = await import('../services/credentials');
-    const profile = await getActive();
-    if (profile?.base_url) return profile.base_url;
-  } catch {
-    // Fall through to the explicit error below.
-  }
-
-  throw new Error(
-    'Could not determine the platform host. Log in (`autohisab-business login`) or pass --platform-host.',
-  );
-}
 

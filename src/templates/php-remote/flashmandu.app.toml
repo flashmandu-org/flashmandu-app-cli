@@ -3,7 +3,9 @@ name = "Acme AutoHisab Business App"
 version = "0.1.0"
 description = "An AutoHisab Business app skeleton (PHP, requires flashmandu/app-sdk)."
 
-# Replace APP-HOST with your tunnel URL when running `autohisab-business dev`.
+# These three are CLI-managed, not hand-edited: `dev` substitutes the live
+# tunnel host in memory (it never writes this file), and `login`/`deploy`
+# rewrite them onto the host you are pointed at.
 authorize_url = "https://APP-HOST/oauth/authorize"
 token_url = "https://APP-HOST/oauth/token"
 webhook_url = "https://APP-HOST/webhooks/flashmandu"

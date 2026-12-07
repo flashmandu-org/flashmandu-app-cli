@@ -4,6 +4,7 @@ import path from 'node:path';
 import * as TOML from '@iarna/toml';
 import { z } from 'zod';
 import { validateSchedules, type ScheduleEntry } from './schedules';
+import { deriveUrls, type DerivedUrls } from './hosting';
 
 /**
  * Zod schema and reader for `flashmandu.app.toml` — the manifest a developer
@@ -1084,12 +1085,15 @@ export async function updateManifestFields(
   let raw = await fs.readFile(file, 'utf8');
 
   for (const [key, value] of Object.entries(fields)) {
-    const line = `${key} = ${JSON.stringify(value)}`;
-    // Only match the key at top level (start of line, before any [table]).
-    const re = new RegExp(`^${key}\\s*=.*$`, 'm');
+    const rendered = `${key} = ${JSON.stringify(value)}`;
+    let lines = raw.split('\n');
+    const { limit, keySpans } = scanTopLevelKeys(lines);
 
-    if (re.test(raw)) {
-      raw = raw.replace(re, line);
+    const existing = keySpans.get(key);
+    if (existing) {
+      // Replace the whole value, which may span several lines.
+      lines.splice(existing.start, existing.end - existing.start + 1, rendered);
+      raw = lines.join('\n');
       continue;
     }
 
@@ -1097,18 +1101,149 @@ export async function updateManifestFields(
     // `key = value` line that precedes the first table. Inserting immediately
     // before the table header instead parked new keys underneath whatever
     // comment block introduced that table, reading as if they belonged to it.
-    const lines = raw.split('\n');
-    const firstTableIdx = lines.findIndex((l) => /^\s*\[/.test(l));
-    const limit = firstTableIdx === -1 ? lines.length : firstTableIdx;
-
-    let lastKeyIdx = -1;
-    for (let i = 0; i < limit; i++) {
-      if (/^[A-Za-z_][A-Za-z0-9_-]*\s*=/.test(lines[i] ?? '')) lastKeyIdx = i;
+    let lastKeyEnd = -1;
+    for (const span of keySpans.values()) {
+      if (span.end > lastKeyEnd) lastKeyEnd = span.end;
     }
 
-    lines.splice(lastKeyIdx === -1 ? limit : lastKeyIdx + 1, 0, line);
+    lines.splice(lastKeyEnd === -1 ? limit : lastKeyEnd + 1, 0, rendered);
     raw = lines.join('\n');
   }
 
   await fs.writeFile(file, raw, 'utf8');
+}
+
+/**
+ * Strip a TOML line's trailing comment and report its net bracket depth,
+ * ignoring both inside string values.
+ *
+ * `scopes = [  # every read scope` opens a value that continues over the
+ * following lines; counting the `[` inside that comment (or inside a quoted
+ * value such as `name = "a [b] c"`) would misjudge where the value ends.
+ */
+function scanTomlLine(line: string): { code: string; delta: number } {
+  let code = '';
+  let delta = 0;
+  let quote: '"' | "'" | null = null;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i] ?? '';
+    if (quote) {
+      code += ch;
+      if (ch === '\\' && quote === '"') {
+        code += line[i + 1] ?? '';
+        i++;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      code += ch;
+      continue;
+    }
+    if (ch === '#') break;
+    if (ch === '[' || ch === '{') delta++;
+    else if (ch === ']' || ch === '}') delta--;
+    code += ch;
+  }
+
+  return { code, delta };
+}
+
+/**
+ * Map every top-level key to the line span its value occupies, and report where
+ * the top-level region ends (the first `[table]` header, or EOF).
+ *
+ * Spans matter because a value can be multi-line: treating `scopes = [` as a
+ * complete key/value line put the next inserted key INSIDE the scopes array,
+ * which is not parseable TOML.
+ */
+function scanTopLevelKeys(lines: string[]): {
+  limit: number;
+  keySpans: Map<string, { start: number; end: number }>;
+} {
+  const keySpans = new Map<string, { start: number; end: number }>();
+  let limit = lines.length;
+  let depth = 0;
+  let start = -1;
+  let key = '';
+
+  for (let i = 0; i < lines.length; i++) {
+    const { code, delta } = scanTomlLine(lines[i] ?? '');
+
+    if (depth === 0) {
+      if (/^\s*\[/.test(code)) {
+        limit = i;
+        break;
+      }
+      const match = /^([A-Za-z_][A-Za-z0-9_-]*)\s*=/.exec(code);
+      if (!match) continue;
+      key = match[1] ?? '';
+      start = i;
+    }
+
+    depth += delta;
+    if (depth > 0) continue;
+
+    depth = 0;
+    keySpans.set(key, { start, end: i });
+  }
+
+  return { limit, keySpans };
+}
+
+export interface UrlRefresh {
+  /** Fields whose value changed, old → new. */
+  changed: Array<{ field: keyof DerivedUrls; from: string; to: string }>;
+  /** Why nothing was refreshed, when `changed` is empty. */
+  skipped?: 'no-manifest' | 'not-platform-hosted' | 'unreadable';
+}
+
+/**
+ * Re-derive a platform-hosted app's three URLs from `platformHost` and write
+ * them into its manifest.
+ *
+ * Called on `login` so that pointing the CLI at a different dev-box does not
+ * leave the manifest advertising the previous environment's hostname — the
+ * URLs are derived data, and derived data should never need a human edit.
+ * A non-platform app is left alone: its host is the developer's to choose.
+ */
+export async function refreshPlatformUrls(
+  dir: string,
+  platformHost: string,
+): Promise<UrlRefresh> {
+  try {
+    await fs.access(path.join(dir, MANIFEST_FILENAME));
+  } catch {
+    return { changed: [], skipped: 'no-manifest' };
+  }
+
+  let manifest: AppManifest;
+  try {
+    manifest = await readManifest(dir);
+  } catch {
+    // A manifest the CLI cannot parse is a problem for the command the
+    // developer actually ran to report, not for this opportunistic refresh.
+    return { changed: [], skipped: 'unreadable' };
+  }
+
+  if (manifest.hosting_target !== 'platform') {
+    return { changed: [], skipped: 'not-platform-hosted' };
+  }
+
+  const urls = deriveUrls('', {
+    target: 'platform',
+    slug: manifest.slug,
+    platformHost,
+  });
+
+  const changed = (Object.keys(urls) as Array<keyof DerivedUrls>)
+    .filter((field) => manifest[field] !== urls[field])
+    .map((field) => ({ field, from: manifest[field] ?? '', to: urls[field] }));
+
+  if (changed.length > 0) await updateManifestFields(dir, { ...urls });
+
+  return { changed };
 }
