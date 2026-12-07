@@ -84,3 +84,12 @@ export async function platformHostFromProfile(): Promise<string> {
     'Could not determine the platform host. Log in (`autohisab-business login`) or pass --platform-host.',
   );
 }
+
+/** The bare host (e.g. `business.autohisab.com`) of a base URL, for display. Falls back to the input. */
+export function hostOf(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).host;
+  } catch {
+    return baseUrl;
+  }
+}

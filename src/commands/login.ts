@@ -38,6 +38,18 @@ interface MeResponse {
   subscribed_events?: string[];
 }
 
+/**
+ * The base URL login should use without prompting: its own `--base-url`, else
+ * the root program's `--base-url` (commander hands that flag to the root, whose
+ * preAction hook stores it in FLASHMANDU_BASE_URL_OVERRIDE).
+ */
+export function resolveLoginBaseUrl(
+  optBaseUrl: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  return optBaseUrl ?? env.FLASHMANDU_BASE_URL_OVERRIDE ?? undefined;
+}
+
 export function makeLoginCommand(): Command {
   const cmd = new Command('login').description(
     'Authenticate against the dev-box and store a developer token.',
@@ -49,7 +61,7 @@ export function makeLoginCommand(): Command {
     .option('--token <token>', 'Use an existing token instead of prompting for credentials')
     .option('-d, --dir <path>', 'App directory whose manifest URLs to refresh', '.')
     .action(async (opts: { baseUrl?: string; profile: string; token?: string; dir: string }) => {
-      let baseUrl = opts.baseUrl;
+      let baseUrl = resolveLoginBaseUrl(opts.baseUrl);
       if (!baseUrl) {
         const choice = await select({
           message: 'Dev-box environment:',

@@ -4,6 +4,7 @@ import ora from 'ora';
 import path from 'node:path';
 import { bumpPatch, readManifest, updateManifestFields } from '../services/manifest';
 import { submitAppForReview } from '../services/submissions';
+import { hostOf, platformHostFromProfile } from '../services/hosting';
 import { printAppConfigSync, warnOnBridgeVersionFloor } from '../services/appSync';
 
 /**
@@ -56,10 +57,11 @@ export function makePushCommand(): Command {
         const submittedVersion =
           opts.version ?? (opts.bump === false ? manifest.version : bumpPatch(manifest.version));
 
+        const host = hostOf(await platformHostFromProfile());
         if (!opts.yes) {
           const { confirm } = await import('@inquirer/prompts');
           const ok = await confirm({
-            message: `Submit "${manifest.name}" (${manifest.slug} v${submittedVersion}) to the dev-box marketplace?`,
+            message: pushConfirmMessage(manifest.name, manifest.slug, submittedVersion, host),
             default: false,
           });
           if (!ok) {
@@ -84,7 +86,7 @@ export function makePushCommand(): Command {
             sourceUrl: opts.sourceUrl,
             description: opts.description,
           });
-          spinner.succeed(chalk.green(`Submitted (id #${res.id}).`));
+          spinner.succeed(chalk.green(`Submitted (id #${res.id}) to ${host}.`));
           // PG-333: the server validates nav_items/embed_blocks icons against
           // its Flux vocabulary and falls back to a real icon rather than
           // rejecting the push — surface the warning so the developer fixes
@@ -108,7 +110,7 @@ export function makePushCommand(): Command {
             // The platform namespaces the slug under the developer's publisher
             // handle; show it so the developer knows the id merchants install
             // and storefront blocks reference.
-            console.log(chalk.dim(`  Marketplace id: ${res.app_id}`));
+            console.log(chalk.dim(`  Marketplace id: ${res.app_id} (${host})`));
           }
           console.log(
             chalk.dim('  An operator will review and approve. You cannot self-publish.'),
@@ -137,4 +139,9 @@ export function pushTargetNotSupported(target: string): string {
       `\`push\` only submits the app to the marketplace for review. ` +
       `Run \`autohisab-business deploy --target ${target}\` to set the host.`
   );
+}
+
+/** The confirmation prompt for `push`, naming the real host the app is submitted to. */
+export function pushConfirmMessage(name: string, slug: string, version: string, host: string): string {
+  return `Submit "${name}" (${slug} v${version}) to ${host}?`;
 }
