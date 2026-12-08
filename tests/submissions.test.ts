@@ -34,6 +34,22 @@ describe('submitAppForReview', () => {
     );
   });
 
+  it('sends the app-level style namespace so the host can flatten it onto styled blocks', async () => {
+    // Without it the host stores style_surfaces with no prefix, StyleSurfaceSchema
+    // refuses the block and the page builder never lists it (prod 2026-12-08,
+    // shirish/interactive-map illustrated-map blocks).
+    (apiClient.post as any).mockResolvedValue({ id: 12 });
+    await submitAppForReview(
+      { ...manifest, style_var_prefix: '--imap', style_schema_version: 2 },
+      { version: '1.0.3' },
+    );
+
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/api/apps/app-submissions',
+      expect.objectContaining({ style_var_prefix: '--imap', style_schema_version: 2 }),
+    );
+  });
+
   it('syncs [webhooks] events + url and [[schedules]] with the submission', async () => {
     (apiClient.post as any).mockResolvedValue({ id: 11 });
     await submitAppForReview(

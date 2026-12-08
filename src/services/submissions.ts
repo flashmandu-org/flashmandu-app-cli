@@ -78,6 +78,11 @@ export async function submitAppForReview(
       subscribed_events: sync.subscribed_events,
       schedules: sync.schedules,
       embed_blocks: manifest.embed_blocks ?? [],
+      // App-level style namespace: the host flattens it onto every block that
+      // declares style_surfaces (AppSubmissions::submit). Without it those
+      // blocks are refused and never reach the page builder.
+      style_var_prefix: manifest.style_var_prefix,
+      style_schema_version: manifest.style_schema_version,
       nav_items: manifest.nav_items ?? [],
       // Platform-hosted apps: carry the hosting decision + image digest so the
       // platform knows to deploy to k3s (not treat it as a self-hosted remote).
